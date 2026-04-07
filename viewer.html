@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SLR Paper Viewer</title>
+<style>
+  :root {
+    --A: #3b82f6; --B: #10b981; --C: #8b5cf6;
+    --D: #f97316; --E: #ec4899; --F: #f59e0b; --G: #6b7280;
+    --bg: #0f172a; --surface: #1e293b; --surface2: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --border: #475569;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; min-height: 100vh; }
+
+  /* ── Header ── */
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; position: sticky; top: 0; z-index: 100; }
+  .header-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 1.1rem; font-weight: 700; white-space: nowrap; }
+  #stats { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+
+  input[type=search] {
+    flex: 1; min-width: 180px; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); padding: 6px 12px; border-radius: 6px; font-size: 0.85rem;
+  }
+  input[type=search]:focus { outline: none; border-color: var(--C); }
+  #export-btn {
+    background: #16a34a; color: #fff; border: none; padding: 6px 14px;
+    border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    white-space: nowrap; transition: opacity 0.15s;
+  }
+  #export-btn:hover { opacity: 0.85; }
+
+  /* ── Filter bar ── */
+  .filters { display: flex; gap: 8px; padding: 12px 24px; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .filter-btn {
+    padding: 4px 12px; border-radius: 20px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 0.78rem; transition: all 0.15s;
+  }
+  .filter-btn:hover { color: var(--text); border-color: var(--text); }
+  .filter-btn.active { color: #fff; border-color: transparent; }
+  .filter-btn[data-bucket="all"].active { background: var(--surface2); color: var(--text); }
+  .filter-btn[data-bucket="A"].active { background: var(--A); }
+  .filter-btn[data-bucket="B"].active { background: var(--B); }
+  .filter-btn[data-bucket="C"].active { background: var(--C); }
+  .filter-btn[data-bucket="D"].active { background: var(--D); }
+  .filter-btn[data-bucket="E"].active { background: var(--E); }
+  .filter-btn[data-bucket="F"].active { background: var(--F); }
+  .filter-btn[data-bucket="G"].active { background: var(--G); }
+
+  #show-selected { margin-left: auto; }
+  #show-selected.active { background: #16a34a; border-color: #16a34a; color: #fff; }
+
+  /* ── Grid ── */
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; padding: 20px 24px; }
+
+  /* ── Card ── */
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; display: flex; flex-direction: column; transition: transform 0.1s, box-shadow 0.1s;
+    position: relative;
+  }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+  .card.selected { border-color: #22c55e; }
+  .card.dimmed { opacity: 0.35; }
+
+  .card-accent { height: 4px; width: 100%; }
+  .card[data-bucket="A"] .card-accent { background: var(--A); }
+  .card[data-bucket="B"] .card-accent { background: var(--B); }
+  .card[data-bucket="C"] .card-accent { background: var(--C); }
+  .card[data-bucket="D"] .card-accent { background: var(--D); }
+  .card[data-bucket="E"] .card-accent { background: var(--E); }
+  .card[data-bucket="F"] .card-accent { background: var(--F); }
+  .card[data-bucket="G"] .card-accent { background: var(--G); }
+
+  .card-body { padding: 14px 16px; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .bucket-pill {
+    font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 20px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .card[data-bucket="A"] .bucket-pill { background: #1d4ed8; color: #bfdbfe; }
+  .card[data-bucket="B"] .bucket-pill { background: #065f46; color: #a7f3d0; }
+  .card[data-bucket="C"] .bucket-pill { background: #4c1d95; color: #ddd6fe; }
+  .card[data-bucket="D"] .bucket-pill { background: #7c2d12; color: #fed7aa; }
+  .card[data-bucket="E"] .bucket-pill { background: #831843; color: #fbcfe8; }
+  .card[data-bucket="F"] .bucket-pill { background: #78350f; color: #fde68a; }
+  .card[data-bucket="G"] .bucket-pill { background: #374151; color: #d1d5db; }
+
+  .selected-badge {
+    font-size: 0.65rem; font-weight: 700; padding: 2px 7px; border-radius: 20px;
+    background: #15803d; color: #bbf7d0; white-space: nowrap; flex-shrink: 0;
+  }
+  .skipped-badge {
+    font-size: 0.65rem; padding: 2px 7px; border-radius: 20px;
+    background: #1e293b; color: #64748b; border: 1px solid #334155; white-space: nowrap; flex-shrink: 0;
+  }
+
+  .card-title { font-size: 0.875rem; font-weight: 600; line-height: 1.4; color: var(--text); }
+
+  .card-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.75rem; color: var(--muted); }
+  .meta-item { display: flex; align-items: center; gap: 3px; }
+  .meta-item svg { width: 12px; height: 12px; flex-shrink: 0; }
+  .citations { color: #fbbf24; font-weight: 600; }
+  .top-venue-tag { background: #1e3a5f; color: #93c5fd; padding: 1px 6px; border-radius: 4px; font-size: 0.68rem; font-weight: 600; }
+
+  .sg-tag { font-size: 0.68rem; color: #94a3b8; background: var(--surface2); padding: 2px 7px; border-radius: 4px; }
+
+  .flags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .flag { font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
+  .flag-bench { background: #1e3a5f; color: #93c5fd; }
+  .flag-lift  { background: #2e1065; color: #c4b5fd; }
+  .flag-smpl  { background: #4a1942; color: #f9a8d4; }
+
+  .card-footer { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 0.7rem; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card-footer a { color: #60a5fa; text-decoration: none; }
+  .card-footer a:hover { text-decoration: underline; }
+  .source-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+
+  /* ── Detail modal ── */
+  #modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    z-index: 200; align-items: center; justify-content: center;
+  }
+  #modal-overlay.open { display: flex; }
+  #modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    max-width: 680px; width: 90%; max-height: 85vh; overflow-y: auto; padding: 24px;
+    position: relative;
+  }
+  #modal h2 { font-size: 1rem; line-height: 1.5; margin-bottom: 16px; }
+  #modal-close {
+    position: absolute; top: 16px; right: 16px; background: var(--surface2);
+    border: none; color: var(--text); width: 28px; height: 28px; border-radius: 50%;
+    cursor: pointer; font-size: 1rem; display: flex; align-items: center; justify-content: center;
+  }
+  .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 0.82rem; margin-bottom: 16px; }
+  .modal-grid dt { color: var(--muted); }
+  .modal-grid dd { color: var(--text); font-weight: 500; }
+  .abstract-box { background: var(--bg); border-radius: 8px; padding: 12px; font-size: 0.8rem; line-height: 1.6; color: #cbd5e1; }
+
+  /* ── Empty state ── */
+  #empty { display: none; grid-column: 1/-1; text-align: center; padding: 60px; color: var(--muted); font-size: 0.9rem; }
+
+  /* ── File picker overlay ── */
+  #file-overlay {
+    position: fixed; inset: 0; background: var(--bg); display: flex;
+    flex-direction: column; align-items: center; justify-content: center; gap: 16px; z-index: 300;
+  }
+  #file-overlay h2 { font-size: 1.4rem; }
+  #file-overlay p { color: var(--muted); font-size: 0.9rem; }
+  #file-input-label {
+    background: var(--C); color: #fff; padding: 12px 28px; border-radius: 8px;
+    cursor: pointer; font-weight: 600; font-size: 0.95rem; transition: opacity 0.15s;
+  }
+  #file-input-label:hover { opacity: 0.85; }
+  #file-input { display: none; }
+  #auto-note { font-size: 0.75rem; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- File picker (shown if CSV can't be auto-loaded) -->
+<div id="file-overlay">
+  <h2>SLR Paper Viewer</h2>
+  <p>Loading <code>scopus_bucketed.csv</code>…</p>
+  <label id="file-input-label" for="file-input">Or pick file manually</label>
+  <input type="file" id="file-input" accept=".csv">
+  <span id="auto-note">Auto-loading from same directory…</span>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="header-row">
+    <h1>SLR Paper Viewer</h1>
+    <span id="stats"></span>
+    <input type="search" id="search" placeholder="Search title, venue, author…">
+    <button id="export-btn" title="Download selected papers as CSV">⬇ Export Selected</button>
+  </div>
+</header>
+
+<!-- Filter bar -->
+<div class="filters">
+  <button class="filter-btn active" data-bucket="all">All</button>
+  <button class="filter-btn" data-bucket="A">A · 2D Keypoint</button>
+  <button class="filter-btn" data-bucket="B">B · GCN Lifting</button>
+  <button class="filter-btn" data-bucket="C">C · Transformer</button>
+  <button class="filter-btn" data-bucket="D">D · Hybrid</button>
+  <button class="filter-btn" data-bucket="E">E · SMPL/Mesh</button>
+  <button class="filter-btn" data-bucket="F">F · Sports</button>
+  <button class="filter-btn" data-bucket="G">G · Foundational</button>
+  <button class="filter-btn" id="show-selected" data-bucket="selected">★ Selected only</button>
+</div>
+
+<!-- Card grid -->
+<div id="grid">
+  <div id="empty">No papers match your filters.</div>
+</div>
+
+<!-- Detail modal -->
+<div id="modal-overlay">
+  <div id="modal">
+    <button id="modal-close">✕</button>
+    <h2 id="modal-title"></h2>
+    <dl class="modal-grid" id="modal-meta"></dl>
+    <p style="font-size:0.75rem;color:var(--muted);margin-bottom:8px">Abstract</p>
+    <div class="abstract-box" id="modal-abstract"></div>
+  </div>
+</div>
+
+<script>
+// ── Minimal CSV parser ──────────────────────────────────────────────────────
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const headers = parseRow(lines[0]);
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const vals = parseRow(lines[i]);
+    const obj = {};
+    headers.forEach((h, j) => obj[h] = vals[j] ?? '');
+    rows.push(obj);
+  }
+  return rows;
+}
+function parseRow(line) {
+  const result = []; let cur = ''; let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (inQ && line[i+1] === '"') { cur += '"'; i++; }
+      else inQ = !inQ;
+    } else if (c === ',' && !inQ) { result.push(cur); cur = ''; }
+    else cur += c;
+  }
+  result.push(cur);
+  return result;
+}
+
+// ── State ───────────────────────────────────────────────────────────────────
+let allPapers = [];
+let activeBucket = 'all';
+let showSelected = false;
+let searchQ = '';
+
+// ── Render ──────────────────────────────────────────────────────────────────
+const BUCKET_LETTER = b => (b.bucket_label || b.bucket || '*').charAt(0);
+
+function buildCard(p) {
+  const letter = BUCKET_LETTER(p);
+  const selected = p.selection_status === 'SELECTED';
+  const hasDOI = p.DOI && p.DOI.trim();
+
+  const card = document.createElement('div');
+  card.className = 'card' + (selected ? ' selected' : ' dimmed');
+  card.dataset.bucket = letter;
+  card.dataset.idx = p._idx;
+
+  card.innerHTML = `
+    <div class="card-accent"></div>
+    <div class="card-body">
+      <div class="card-top">
+        <span class="bucket-pill">${p.bucket_label || letter}</span>
+        ${selected
+          ? '<span class="selected-badge">★ SELECTED</span>'
+          : '<span class="skipped-badge">skipped</span>'}
+      </div>
+      <div class="card-title">${esc(p.Title)}</div>
+      <div class="card-meta">
+        <span class="meta-item">
+          <svg viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8h6M5 11h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          ${esc(p.Year)}
+        </span>
+        <span class="meta-item citations">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.5 3 3.5.5-2.5 2.5.5 3.5L8 9l-3 1.5.5-3.5L3 4.5l3.5-.5z"/></svg>
+          ${p['Cited by'] || '0'} cites
+        </span>
+        <span class="meta-item">📅 ${p.citation_tier || ''}</span>
+        ${p.top_venue === '1' ? '<span class="top-venue-tag">Top Venue</span>' : ''}
+      </div>
+      <div class="flags">
+        ${p.flag_benchmark === '1' ? '<span class="flag flag-bench">H36M/MPI</span>' : ''}
+        ${p.flag_lifting   === '1' ? '<span class="flag flag-lift">Lifting/GCN/Transformer</span>' : ''}
+        ${p.flag_smpl      === '1' ? '<span class="flag flag-smpl">SMPL</span>' : ''}
+      </div>
+      <span class="sg-tag">${esc(p.similarity_group || '')}</span>
+    </div>
+    <div class="card-footer">
+      <span class="source-text" title="${esc(p['Source title'])}">${esc(p['Source title'])}</span>
+      ${hasDOI ? `<a href="https://doi.org/${p.DOI.trim()}" target="_blank" rel="noopener">DOI ↗</a>` : ''}
+    </div>`;
+
+  card.addEventListener('click', e => {
+    if (e.target.tagName === 'A') return;
+    openModal(p);
+  });
+  return card;
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function render() {
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  // clear old cards
+  [...grid.querySelectorAll('.card')].forEach(c => c.remove());
+
+  const q = searchQ.toLowerCase();
+  const filtered = allPapers.filter(p => {
+    const letter = BUCKET_LETTER(p);
+    if (activeBucket !== 'all' && activeBucket !== 'selected' && letter !== activeBucket) return false;
+    if (activeBucket === 'selected' && p.selection_status !== 'SELECTED') return false;
+    if (q && !`${p.Title} ${p['Source title']} ${p.Authors} ${p.similarity_group}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  empty.style.display = filtered.length === 0 ? 'block' : 'none';
+
+  // Group by bucket label for display order
+  filtered.sort((a, b) => {
+    const ba = BUCKET_LETTER(a), bb = BUCKET_LETTER(b);
+    if (ba !== bb) return ba.localeCompare(bb);
+    return parseInt(a.bucket_rank || 99) - parseInt(b.bucket_rank || 99);
+  });
+
+  filtered.forEach(p => grid.appendChild(buildCard(p)));
+
+  const sel = filtered.filter(p => p.selection_status === 'SELECTED').length;
+  document.getElementById('stats').textContent =
+    `${filtered.length} shown · ${sel} selected · ${allPapers.length} total`;
+}
+
+// ── Modal ───────────────────────────────────────────────────────────────────
+function openModal(p) {
+  document.getElementById('modal-title').textContent = p.Title;
+  const meta = [
+    ['Year', p.Year], ['Citations', p['Cited by']],
+    ['Bucket', p.bucket_label], ['Similarity Group', p.similarity_group],
+    ['Venue', p['Source title']], ['Publisher', p.Publisher],
+    ['Citation Tier', p.citation_tier], ['Top Venue', p.top_venue === '1' ? 'Yes' : 'No'],
+    ['Selection', p.selection_status], ['Priority Score', p.priority_score],
+    ['Benchmark flag', p.flag_benchmark === '1' ? 'Yes' : '–'],
+    ['Lifting flag',   p.flag_lifting   === '1' ? 'Yes' : '–'],
+    ['SMPL flag',      p.flag_smpl      === '1' ? 'Yes' : '–'],
+    ['DOI', p.DOI ? `<a href="https://doi.org/${p.DOI.trim()}" target="_blank">doi.org/${p.DOI.trim()} ↗</a>` : '–'],
+  ];
+  document.getElementById('modal-meta').innerHTML = meta
+    .map(([k,v]) => `<dt>${esc(k)}</dt><dd>${v !== undefined ? String(v) : '–'}</dd>`)
+    .join('');
+  document.getElementById('modal-abstract').textContent = p.Abstract || 'No abstract available.';
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+document.getElementById('modal-close').onclick = closeModal;
+document.getElementById('modal-overlay').onclick = e => { if (e.target === e.currentTarget) closeModal(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
+
+// ── Controls ─────────────────────────────────────────────────────────────────
+document.querySelectorAll('.filter-btn[data-bucket]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const b = btn.dataset.bucket;
+    if (b === 'selected') {
+      showSelected = !showSelected;
+      btn.classList.toggle('active', showSelected);
+      activeBucket = showSelected ? 'selected' : 'all';
+      document.querySelectorAll('.filter-btn[data-bucket]:not(#show-selected)').forEach(bb => bb.classList.remove('active'));
+      if (!showSelected) document.querySelector('[data-bucket="all"]').classList.add('active');
+    } else {
+      showSelected = false;
+      document.getElementById('show-selected').classList.remove('active');
+      activeBucket = b;
+      document.querySelectorAll('.filter-btn[data-bucket]:not(#show-selected)').forEach(bb => bb.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    render();
+  });
+});
+
+document.getElementById('search').addEventListener('input', e => {
+  searchQ = e.target.value;
+  render();
+});
+
+// ── Load CSV ─────────────────────────────────────────────────────────────────
+function loadData(text) {
+  allPapers = parseCSV(text).map((p, i) => ({ ...p, _idx: i }));
+  document.getElementById('file-overlay').style.display = 'none';
+  render();
+}
+
+// Try fetching automatically first
+fetch('scopus_bucketed.csv')
+  .then(r => { if (!r.ok) throw new Error(); return r.text(); })
+  .then(loadData)
+  .catch(() => {
+    document.querySelector('#auto-note').textContent = 'Could not auto-load — please pick the file.';
+  });
+
+// ── Export ───────────────────────────────────────────────────────────────────
+document.getElementById('export-btn').addEventListener('click', () => {
+  const selected = allPapers.filter(p => p.selection_status === 'SELECTED');
+  if (!selected.length) { alert('No papers loaded yet.'); return; }
+
+  const cols = ['bucket_label','similarity_group','bucket_rank','Title','Year',
+                'Cited by','Source title','Publisher','DOI','citation_tier',
+                'top_venue','flag_benchmark','flag_lifting','flag_smpl',
+                'relevance_score','priority_score','Authors','Abstract'];
+
+  const escape = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines  = [cols.map(escape).join(',')];
+  selected.forEach(p => lines.push(cols.map(c => escape(p[c])).join(',')));
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(blob),
+    download: 'slr_selected_papers.csv',
+  });
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// Manual file picker fallback
+document.getElementById('file-input').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => loadData(ev.target.result);
+  reader.readAsText(file, 'utf-8');
+});
+</script>
+</body>
+</html>
